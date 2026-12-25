@@ -6,4 +6,13 @@ class User{
   final String lastName;
   final String image;
 
+  const User({
+    required this.id,
+    required this.username,
+    this.email = '',
+    this.firstName = '',
+    this.lastName = '',
+    this.image = '',
+  });
+
 }
