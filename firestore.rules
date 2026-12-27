@@ -1,0 +1,329 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- AUTHENTICATION ----------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasRole(role) {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid))
+          .data.role == role;
+    }
+
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    function isCustomer() {
+      return hasRole('customer');
+    }
+
+    function ownsCargo(cargo) {
+      return isCustomer() &&
+        cargo.customerID == request.auth.uid;
+    }
+
+
+    // ---------- DOCUMENT PATHS ----------
+
+    function cargoPath(code) {
+      return /databases/$(database)/documents/cargo/$(code);
+    }
+
+    function historyPath(code, status) {
+      return /databases/$(database)/documents/cargo/$(code)/history/$(status);
+    }
+
+
+    // ---------- VALIDATION ----------
+
+    function validTrackingCode(code) {
+      return code.matches('^[A-Z0-9]{8,20}$');
+    }
+
+    function validPhone(phone) {
+      return phone is string &&
+        phone.matches('^[6-9][0-9]{7}$');
+    }
+
+    function validWeight(weight) {
+      return (weight is int || weight is float) &&
+        weight > 0 &&
+        weight <= 1000;
+    }
+
+    function validDate(value) {
+      return value is string &&
+        value.matches(
+          '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3,6}Z$'
+        );
+    }
+
+    function calculatePrice(weight) {
+      let price = math.round(weight * 3300);
+      return price < 3000 ? 3000 : price;
+    }
+
+    function validPrice(weight, price) {
+      return validWeight(weight) &&
+        price is int &&
+        price == calculatePrice(weight);
+    }
+
+
+    // ---------- STATUS RULES ----------
+
+    function validTransition(current, next) {
+      return
+        (current == 'registered' &&
+          next == 'arrivedStorage') ||
+
+        (current == 'arrivedStorage' &&
+          next == 'inTransit') ||
+
+        (current == 'inTransit' &&
+          next == 'arrivedUB') ||
+
+        (current == 'arrivedUB' &&
+          next == 'delivered');
+    }
+
+    function validHistory(data, code, status) {
+      return data.keys().hasAll([
+          'trckCode', 'status', 'changedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'trckCode', 'status', 'changedAt'
+        ]) &&
+        data.trckCode == code &&
+        data.status == status &&
+        validDate(data.changedAt);
+    }
+
+    function newHistoryExists(code, status) {
+      let path = historyPath(code, status);
+
+      return !exists(path) &&
+        existsAfter(path) &&
+        validHistory(getAfter(path).data, code, status);
+    }
+
+
+    // ---------- USERS ----------
+
+    match /users/{uid} {
+
+      allow read: if signedIn() &&
+        (request.auth.uid == uid || isAdmin());
+
+      // Registration is always customer.
+      allow create: if signedIn() &&
+        request.auth.uid == uid &&
+
+        request.resource.data.keys().hasAll([
+          'id', 'username', 'phone', 'role'
+        ]) &&
+
+        request.resource.data.keys().hasOnly([
+          'id', 'username', 'phone', 'role',
+          'firstName', 'lastName', 'image'
+        ]) &&
+
+        request.resource.data.id == uid &&
+        request.resource.data.username is string &&
+        request.resource.data.username.size() > 0 &&
+        request.resource.data.role == 'customer' &&
+        validPhone(request.resource.data.phone) &&
+
+        request.auth.token.email ==
+          request.resource.data.phone + '@cargo.example';
+
+      // Nobody can change their own role.
+      allow update, delete: if false;
+    }
+
+
+    // ---------- CARGO ----------
+
+    match /cargo/{trckCode} {
+
+      allow read: if isAdmin() || ownsCargo(resource.data);
+
+
+      // CUSTOMER: CREATE CARGO
+
+      allow create: if
+        ownsCargo(request.resource.data) &&
+
+        validTrackingCode(trckCode) &&
+
+        request.resource.data.keys().hasAll([
+          'trckCode',
+          'customerID',
+          'description',
+          'status',
+          'weight',
+          'price',
+          'createdAt'
+        ]) &&
+
+        request.resource.data.keys().hasOnly([
+          'trckCode',
+          'customerID',
+          'description',
+          'status',
+          'weight',
+          'price',
+          'createdAt'
+        ]) &&
+
+        request.resource.data.trckCode == trckCode &&
+        request.resource.data.description is string &&
+        request.resource.data.status == 'registered' &&
+        request.resource.data.weight == null &&
+        request.resource.data.price is int &&
+        request.resource.data.price == 0 &&
+        validDate(request.resource.data.createdAt) &&
+
+        newHistoryExists(trckCode, 'registered') &&
+
+        getAfter(historyPath(trckCode, 'registered'))
+          .data.changedAt == request.resource.data.createdAt;
+
+
+      // CUSTOMER: EDIT DESCRIPTION
+
+      function canEditDescription() {
+        return ownsCargo(resource.data) &&
+          resource.data.status == 'registered' &&
+
+          request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['description']) &&
+
+          request.resource.data.description is string;
+      }
+
+
+      // ADMIN: REGISTER WEIGHT
+
+      function canSetWeight() {
+        return isAdmin() &&
+          resource.data.status == 'arrivedStorage' &&
+
+          request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['weight', 'price']) &&
+
+          validPrice(
+            request.resource.data.weight,
+            request.resource.data.price
+          );
+      }
+
+
+      // ADMIN: ADVANCE STATUS
+
+      function canAdvanceStatus() {
+        return isAdmin() &&
+
+          request.resource.data.diff(resource.data)
+            .affectedKeys().hasOnly(['status']) &&
+
+          validTransition(
+            resource.data.status,
+            request.resource.data.status
+          ) &&
+
+          (
+            request.resource.data.status != 'inTransit' ||
+
+            validPrice(
+              resource.data.weight,
+              resource.data.price
+            )
+          ) &&
+
+          newHistoryExists(
+            trckCode,
+            request.resource.data.status
+          );
+      }
+
+      allow update: if
+        canEditDescription() ||
+        canSetWeight() ||
+        canAdvanceStatus();
+
+
+      // CUSTOMER: DELETE CARGO
+
+      allow delete: if
+        ownsCargo(resource.data) &&
+        resource.data.status == 'registered' &&
+
+        exists(historyPath(trckCode, 'registered')) &&
+        !existsAfter(historyPath(trckCode, 'registered'));
+
+
+      // ---------- CARGO HISTORY ----------
+
+      match /history/{status} {
+
+        allow read: if isAdmin() ||
+          ownsCargo(get(cargoPath(trckCode)).data);
+
+
+        function initialHistory() {
+          return isCustomer() &&
+            status == 'registered' &&
+
+            !exists(cargoPath(trckCode)) &&
+            existsAfter(cargoPath(trckCode)) &&
+
+            getAfter(cargoPath(trckCode))
+              .data.customerID == request.auth.uid &&
+
+            getAfter(cargoPath(trckCode))
+              .data.status == 'registered' &&
+
+            request.resource.data.changedAt ==
+              getAfter(cargoPath(trckCode)).data.createdAt;
+        }
+
+
+        function transitionHistory() {
+          return isAdmin() &&
+            exists(cargoPath(trckCode)) &&
+            existsAfter(cargoPath(trckCode)) &&
+
+            validTransition(
+              get(cargoPath(trckCode)).data.status,
+              status
+            ) &&
+
+            getAfter(cargoPath(trckCode)).data.status == status;
+        }
+
+
+        allow create: if
+          validHistory(request.resource.data, trckCode, status) &&
+          (initialHistory() || transitionHistory());
+
+        // Existing history cannot be modified.
+        allow update: if false;
+
+        // Delete initial history only when deleting its cargo.
+        allow delete: if
+          status == 'registered' &&
+          ownsCargo(get(cargoPath(trckCode)).data) &&
+
+          get(cargoPath(trckCode)).data.status == 'registered' &&
+          !existsAfter(cargoPath(trckCode));
+      }
+    }
+  }
+}

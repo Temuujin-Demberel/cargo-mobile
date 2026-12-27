@@ -18,7 +18,8 @@
         "path",
         "provider",
         "shared_preferences",
-        "sqflite"
+        "sqflite",
+        "sqflite_common_ffi_web"
       ],
       "devDependencies": [
         "fake_cloud_firestore",
@@ -183,6 +184,24 @@
       "name": "lints",
       "version": "5.1.1",
       "dependencies": []
+    },
+    {
+      "name": "sqflite_common_ffi_web",
+      "version": "1.3.2",
+      "dependencies": [
+        "args",
+        "dev_build",
+        "http",
+        "meta",
+        "path",
+        "process_run",
+        "pub_semver",
+        "sqflite_common",
+        "sqflite_common_ffi",
+        "sqlite3",
+        "synchronized",
+        "web"
+      ]
     },
     {
       "name": "sqflite",
@@ -365,9 +384,8 @@
     },
     {
       "name": "xml",
-      "version": "7.1.0",
+      "version": "7.0.1",
       "dependencies": [
-        "args",
         "collection",
         "meta",
         "petitparser"
@@ -575,7 +593,7 @@
     },
     {
       "name": "vector_math",
-      "version": "2.4.4",
+      "version": "2.4.0",
       "dependencies": []
     },
     {
@@ -783,6 +801,47 @@
       ]
     },
     {
+      "name": "pub_semver",
+      "version": "2.2.1",
+      "dependencies": [
+        "collection"
+      ]
+    },
+    {
+      "name": "dev_build",
+      "version": "1.2.3",
+      "dependencies": [
+        "args",
+        "collection",
+        "meta",
+        "path",
+        "pool",
+        "process_run",
+        "pub_semver",
+        "synchronized",
+        "yaml"
+      ]
+    },
+    {
+      "name": "process_run",
+      "version": "1.4.4+3",
+      "dependencies": [
+        "args",
+        "collection",
+        "meta",
+        "path",
+        "pub_semver",
+        "string_scanner",
+        "synchronized",
+        "yaml"
+      ]
+    },
+    {
+      "name": "web",
+      "version": "1.1.2",
+      "dependencies": []
+    },
+    {
       "name": "sqflite_platform_interface",
       "version": "2.4.4+1",
       "dependencies": [
@@ -858,12 +917,10 @@
     },
     {
       "name": "shared_preferences_foundation",
-      "version": "2.6.2",
+      "version": "2.5.7",
       "dependencies": [
-        "ffi",
         "flutter",
         "meta",
-        "objective_c",
         "shared_preferences_platform_interface"
       ]
     },
@@ -883,11 +940,6 @@
       "dependencies": [
         "flutter"
       ]
-    },
-    {
-      "name": "web",
-      "version": "1.1.2",
-      "dependencies": []
     },
     {
       "name": "http_parser",
@@ -1076,7 +1128,7 @@
     },
     {
       "name": "petitparser",
-      "version": "7.1.0",
+      "version": "7.0.2",
       "dependencies": [
         "collection",
         "meta"
@@ -1135,7 +1187,7 @@
     },
     {
       "name": "more",
-      "version": "4.9.0",
+      "version": "4.7.0",
       "dependencies": [
         "characters",
         "clock",
@@ -1170,25 +1222,22 @@
     },
     {
       "name": "native_toolchain_c",
-      "version": "0.19.7",
+      "version": "0.19.2",
       "dependencies": [
         "code_assets",
-        "file",
         "glob",
         "hooks",
         "logging",
         "meta",
-        "process",
         "pub_semver"
       ]
     },
     {
       "name": "code_assets",
-      "version": "2.2.0",
+      "version": "1.2.1",
       "dependencies": [
         "collection",
-        "hooks",
-        "logging"
+        "hooks"
       ]
     },
     {
@@ -1298,13 +1347,6 @@
       ]
     },
     {
-      "name": "pub_semver",
-      "version": "2.2.1",
-      "dependencies": [
-        "collection"
-      ]
-    },
-    {
       "name": "_fe_analyzer_shared",
       "version": "103.0.0",
       "dependencies": [
@@ -1354,19 +1396,6 @@
         "path",
         "path_provider_platform_interface",
         "xdg_directories"
-      ]
-    },
-    {
-      "name": "objective_c",
-      "version": "9.6.4",
-      "dependencies": [
-        "code_assets",
-        "collection",
-        "ffi",
-        "hooks",
-        "logging",
-        "meta",
-        "pub_semver"
       ]
     },
     {
@@ -1432,15 +1461,6 @@
       ]
     },
     {
-      "name": "process",
-      "version": "5.0.6",
-      "dependencies": [
-        "file",
-        "path",
-        "platform"
-      ]
-    },
-    {
       "name": "record_use",
       "version": "1.1.1",
       "dependencies": [
@@ -1489,6 +1509,19 @@
         "jni",
         "jni_flutter",
         "path_provider_platform_interface"
+      ]
+    },
+    {
+      "name": "objective_c",
+      "version": "9.5.0",
+      "dependencies": [
+        "code_assets",
+        "collection",
+        "ffi",
+        "hooks",
+        "logging",
+        "meta",
+        "pub_semver"
       ]
     },
     {
