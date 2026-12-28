@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-import '../firebase_options.dart';
+import 'firebase_options.dart';
 import 'app.dart';
 
 import 'core/pricing.dart';
+import 'core/cargo_theme.dart';
 
 import 'data/local/app_database.dart';
 import 'data/local/user_dao.dart';
@@ -23,12 +24,34 @@ import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await _startApp();
+  } catch (error, stack) {
+    if (kDebugMode) {
+      debugPrint('Cargo startup error: $error');
+      debugPrintStack(stackTrace: stack);
+    }
+    // Show a useful error instead of leaving a blank page on initialization failure.
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: buildCargoTheme(),
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(kDebugMode
+                ? 'Апп эхлүүлж чадсангүй.\n$error'
+                : 'Апп эхлүүлж чадсангүй. Дахин нээнэ үү.'),
+          ),
+        ),
+      ),
+    ));
+  }
+}
 
+Future<void> _startApp() async {
   // Firebase
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   if (kIsWeb) {
     databaseFactory = databaseFactoryFfiWeb;

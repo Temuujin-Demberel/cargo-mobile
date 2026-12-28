@@ -24,12 +24,7 @@ class CargoLoadResult {
 }
 
 class CargoRepository {
-  CargoRepository(
-    this._local,
-    this._cloud,
-    this._historyDao,
-    this._userDao,
-  );
+  CargoRepository(this._local, this._cloud, this._historyDao, this._userDao);
 
   final CargoDao _local;
   final CargoCloudRepository _cloud;
@@ -38,11 +33,13 @@ class CargoRepository {
 
   // WATCH REAL-TIME CARGO
   Stream<CargoLoadResult> watch(User user) {
-    return _cloud
-        .watch(customerID: user.isAdmin ? null : user.id)
-        .asyncMap((snapshot) async {
+    return _cloud.watch(customerID: user.isAdmin ? null : user.id).asyncMap((
+      snapshot,
+    ) async {
       if (snapshot.isFromCache) {
-        return _loadCached(user);
+        // Cached snapshots can arrive before a server snapshot even online.
+        // Customers can read SQLite; admins must verify with the server.
+        return user.isCustomer ? _loadCached(user) : load(user);
       }
 
       try {
@@ -58,10 +55,7 @@ class CargoRepository {
   }
 
   // MANUAL REFRESH
-  Future<CargoLoadResult> load(
-    User user, {
-    bool offlineOnly = false,
-  }) async {
+  Future<CargoLoadResult> load(User user, {bool offlineOnly = false}) async {
     if (offlineOnly) {
       return _loadCached(user);
     }
@@ -82,13 +76,8 @@ class CargoRepository {
   }
 
   // SYNCHRONIZE FIREBASE DATA INTO SQLITE
-  Future<CargoLoadResult> _sync(
-    User user,
-    List<Cargo> cargos,
-  ) async {
-    final owners = <String, User>{
-      user.id: user,
-    };
+  Future<CargoLoadResult> _sync(User user, List<Cargo> cargos) async {
+    final owners = <String, User>{user.id: user};
 
     await _userDao.upsert(user);
 
@@ -121,26 +110,18 @@ class CargoRepository {
       customerID: user.isAdmin ? null : user.id,
     );
 
-    return CargoLoadResult(
-      cargos: cargos,
-      owners: owners,
-      isOffline: false,
-    );
+    return CargoLoadResult(cargos: cargos, owners: owners, isOffline: false);
   }
 
   // RETRIEVE HISTORY, REUSING VALID LOCAL HISTORY
   Future<List<CargoHistory>> _getHistory(Cargo cargo) async {
-    final cachedCargo = await _local.getByTrckCode(
-      cargo.trckCode,
-    );
+    final cachedCargo = await _local.getByTrckCode(cargo.trckCode);
 
     if (cachedCargo != null &&
         cachedCargo.customerID == cargo.customerID &&
         cachedCargo.createdAt == cargo.createdAt &&
         cachedCargo.status == cargo.status) {
-      final cached = await _historyDao.getByTrckCode(
-        cargo.trckCode,
-      );
+      final cached = await _historyDao.getByTrckCode(cargo.trckCode);
 
       if (_isCompleteHistory(cargo, cached)) {
         return cached;
@@ -149,8 +130,9 @@ class CargoRepository {
 
     final history = await _cloud.fetchHistory(cargo.trckCode);
 
-    final entries =
-        history.where((h) => h.status.index <= cargo.status.index).toList();
+    final entries = history
+        .where((h) => h.status.index <= cargo.status.index)
+        .toList();
 
     if (!_isCompleteHistory(cargo, entries)) {
       throw StateError('Ачааны түүх дутуу байна');
@@ -160,12 +142,10 @@ class CargoRepository {
   }
 
   // VALIDATE HISTORY
-  bool _isCompleteHistory(
-    Cargo cargo,
-    List<CargoHistory> history,
-  ) {
-    final expectedStatuses =
-        CargoStatus.values.take(cargo.status.index + 1).toSet();
+  bool _isCompleteHistory(Cargo cargo, List<CargoHistory> history) {
+    final expectedStatuses = CargoStatus.values
+        .take(cargo.status.index + 1)
+        .toSet();
 
     final actualStatuses = history.map((entry) => entry.status).toSet();
 
@@ -177,9 +157,7 @@ class CargoRepository {
   // OFFLINE CACHE
   Future<CargoLoadResult> _loadCached(User user) async {
     if (!user.isCustomer) {
-      throw StateError(
-        'Админ интернэттэй байх шаардлагатай',
-      );
+      throw StateError('Админ интернэттэй байх шаардлагатай');
     }
 
     return CargoLoadResult(
@@ -190,10 +168,7 @@ class CargoRepository {
   }
 
   // GET HISTORY
-  Future<List<CargoHistory>> getHistory(
-    User user,
-    Cargo cargo,
-  ) async {
+  Future<List<CargoHistory>> getHistory(User user, Cargo cargo) async {
     final cached = await _local.getByTrckCode(cargo.trckCode);
 
     if (cached == null || !Permissions.canView(user, cached)) {
@@ -213,11 +188,7 @@ class CargoRepository {
   }
 
   // CREATE CARGO
-  Future<void> create(
-    User user,
-    String trckCode,
-    String description,
-  ) async {
+  Future<void> create(User user, String trckCode, String description) async {
     final cargo = Cargo(
       trckCode: trckCode.trim().toUpperCase(),
       customerID: user.id,
@@ -242,10 +213,7 @@ class CargoRepository {
       throw StateError('Ачааг засах боломжгүй');
     }
 
-    await _cloud.updateDescription(
-      cargo.trckCode,
-      description,
-    );
+    await _cloud.updateDescription(cargo.trckCode, description);
   }
 
   // DELETE CARGO
@@ -258,11 +226,7 @@ class CargoRepository {
   }
 
   // REGISTER WEIGHT
-  Future<void> setWeight(
-    User user,
-    Cargo cargo,
-    double weight,
-  ) async {
+  Future<void> setWeight(User user, Cargo cargo, double weight) async {
     if (!Permissions.canSetWeight(user, cargo)) {
       throw StateError('Жин бүртгэх боломжгүй');
     }
@@ -271,17 +235,11 @@ class CargoRepository {
   }
 
   // ADVANCE STATUS
-  Future<void> advanceStatus(
-    User user,
-    Cargo cargo,
-  ) async {
+  Future<void> advanceStatus(User user, Cargo cargo) async {
     if (!Permissions.canAdvanceStatus(user, cargo)) {
       throw StateError('Төлөв шилжүүлэх боломжгүй');
     }
 
-    await _cloud.advanceStatus(
-      cargo.trckCode,
-      expectedStatus: cargo.status,
-    );
+    await _cloud.advanceStatus(cargo.trckCode, expectedStatus: cargo.status);
   }
 }

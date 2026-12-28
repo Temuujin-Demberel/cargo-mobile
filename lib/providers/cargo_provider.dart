@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import '../data/cargo_repository.dart';
 import '../models/cargo.dart';
@@ -8,12 +9,7 @@ import '../models/cargo_status.dart';
 import '../models/cargo_history.dart';
 import '../models/user.dart';
 
-enum CargoListState {
-  loading,
-  error,
-  empty,
-  data,
-}
+enum CargoListState { loading, error, empty, data }
 
 class CargoProvider extends ChangeNotifier {
   CargoProvider(this._repository);
@@ -94,31 +90,38 @@ class CargoProvider extends ChangeNotifier {
 
     if (user == null) return;
 
-    _subscription = _repository.watch(user).listen(
-      (result) {
-        if (_disposed || generation != _generation) return;
+    _subscription = _repository
+        .watch(user)
+        .listen(
+          (result) {
+            if (_disposed || generation != _generation) return;
 
-        _cargos = result.cargos;
-        _owners = result.owners;
-        _isOffline = result.isOffline;
-        _isLoading = false;
-        _error = null;
+            _cargos = result.cargos;
+            _owners = result.owners;
+            _isOffline = result.isOffline;
+            _isLoading = false;
+            _error = null;
 
-        _notify();
-      },
-      onError: (Object e) {
-        debugPrint('Cargo stream error: $e');
+            _notify();
+          },
+          onError: (Object e, StackTrace stack) {
+            if (_disposed || generation != _generation) return;
 
-        if (_disposed || generation != _generation) return;
+            if (kDebugMode) {
+              debugPrint('Cargo stream error: $e');
+              debugPrintStack(stackTrace: stack);
+            }
 
-        _isLoading = false;
-        _cargos = [];
-        _owners = {};
-        _error = 'Ачааны мэдээлэл татаж чадсангүй';
+            _isLoading = false;
+            _cargos = [];
+            _owners = {};
+            _error = kDebugMode
+                ? e.toString()
+                : 'Ачааны мэдээлэл татаж чадсангүй';
 
-        _notify();
-      },
-    );
+            _notify();
+          },
+        );
   }
 
   // RETRY
@@ -150,7 +153,8 @@ class CargoProvider extends ChangeNotifier {
 
       final phone = _owners[cargo.customerID]?.phone ?? '';
 
-      final matchesSearch = cargo.trckCode.toLowerCase().contains(_search) ||
+      final matchesSearch =
+          cargo.trckCode.toLowerCase().contains(_search) ||
           phone.contains(_search);
 
       return matchesStatus && matchesSearch;
@@ -175,34 +179,20 @@ class CargoProvider extends ChangeNotifier {
 
   // STATUS COUNTS
   Map<CargoStatus, int> get statusCounts => {
-        for (final status in CargoStatus.values)
-          status: _cargos.where((c) => c.status == status).length,
-      };
+    for (final status in CargoStatus.values)
+      status: _cargos.where((c) => c.status == status).length,
+  };
 
   // OWNER
   User? ownerOf(Cargo cargo) => _owners[cargo.customerID];
 
   // CREATE
-  Future<bool> create(
-    String trckCode,
-    String description,
-  ) =>
-      _run((user) => _repository.create(
-            user,
-            trckCode,
-            description,
-          ));
+  Future<bool> create(String trckCode, String description) =>
+      _run((user) => _repository.create(user, trckCode, description));
 
   // EDIT
-  Future<bool> updateDescription(
-    Cargo cargo,
-    String description,
-  ) =>
-      _run((user) => _repository.updateDescription(
-            user,
-            cargo,
-            description,
-          ));
+  Future<bool> updateDescription(Cargo cargo, String description) =>
+      _run((user) => _repository.updateDescription(user, cargo, description));
 
   // DELETE
   Future<bool> delete(Cargo cargo) =>
@@ -210,11 +200,7 @@ class CargoProvider extends ChangeNotifier {
 
   // WEIGHT
   Future<bool> setWeight(Cargo cargo, double weight) =>
-      _run((user) => _repository.setWeight(
-            user,
-            cargo,
-            weight,
-          ));
+      _run((user) => _repository.setWeight(user, cargo, weight));
 
   // ADVANCE STATUS
   Future<bool> advanceStatus(Cargo cargo) =>
@@ -232,9 +218,7 @@ class CargoProvider extends ChangeNotifier {
   }
 
   // OPERATION HANDLER
-  Future<bool> _run(
-    Future<void> Function(User user) action,
-  ) async {
+  Future<bool> _run(Future<void> Function(User user) action) async {
     final user = _user;
 
     if (user == null || !canWrite) {
@@ -254,9 +238,20 @@ class CargoProvider extends ChangeNotifier {
       await action(user);
 
       return !_disposed && generation == _generation;
-    } catch (e) {
-      if (generation == _generation) {
-        _actionError = e.toString();
+    } catch (e, stack) {
+      if (generation == _generation && !_disposed) {
+        if (kDebugMode) {
+          debugPrint('Cargo write error: $e');
+          debugPrintStack(stackTrace: stack);
+        }
+        _actionError = switch (e) {
+          FirebaseException(code: 'permission-denied') => 'Үйлдэл зөвшөөрөгдсөнгүй. Трак код давхардсан эсвэл эрх хүрэлцэхгүй байна.',
+          FirebaseException(code: 'unavailable') =>
+            'Интернэт холболтоо шалгана уу.',
+          StateError(:final message) => message.toString(),
+          ArgumentError(:final message) => message.toString(),
+          _ => kDebugMode ? e.toString() : 'Өөрчлөлт хадгалж чадсангүй',
+        };
       }
 
       return false;

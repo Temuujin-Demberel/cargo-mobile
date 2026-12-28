@@ -20,8 +20,28 @@ class UserDao {
     return User.fromJson(rows.first);
   }
 
-  Future<void> upsert(User user) async {
+  Future<void> upsert(User user, {bool replaceStalePhone = false}) async {
     await _db.transaction((txn) async {
+      // Only an authenticated, verified profile may replace an old local UID.
+      // This removes stale cache entries, never Firestore documents.
+      if (replaceStalePhone) {
+        final stale = await txn.query(
+          'user',
+          columns: ['id'],
+          where: 'phone = ? AND id <> ?',
+          whereArgs: [user.phone, user.id],
+        );
+        for (final row in stale) {
+          final oldId = row['id'] as String;
+          await txn.delete(
+            'cargo',
+            where: 'customerID = ?',
+            whereArgs: [oldId],
+          );
+          await txn.delete('user', where: 'id = ?', whereArgs: [oldId]);
+        }
+      }
+
       final updated = await txn.update(
         'user',
         user.toJson(),

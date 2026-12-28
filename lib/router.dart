@@ -1,13 +1,15 @@
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'providers/auth_provider.dart';
 
-import '../screens/auth/login_screen.dart';
-import '../screens/auth/register_screen.dart';
-import '../screens/auth/splash_screen.dart';
-import '../screens/home_screen.dart';
-import '../screens/admin_home_screen.dart';
+import 'screens/auth/login_screen.dart';
+import 'screens/auth/register_screen.dart';
+import 'screens/auth/splash_screen.dart';
+import 'screens/home_screen.dart';
+import 'screens/admin_home_screen.dart';
 import 'screens/cargo_detail_screen.dart';
+import 'screens/cargo_form_screen.dart';
 
 GoRouter createRouter(AuthProvider auth) {
   return GoRouter(
@@ -32,7 +34,7 @@ GoRouter createRouter(AuthProvider auth) {
       final home = auth.isAdmin ? '/admin' : '/customer';
 
       // Authenticated users cannot visit auth pages.
-      if (isAuthPage || location == '/splash') {
+      if (isAuthPage || location == '/splash' || location == '/') {
         return home;
       }
 
@@ -48,15 +50,22 @@ GoRouter createRouter(AuthProvider auth) {
 
       return null;
     },
+    errorBuilder: (context, state) => Scaffold(
+      appBar: AppBar(title: const Text('Хуудас олдсонгүй')),
+      body: Center(
+        child: FilledButton(
+          onPressed: () => context.go('/'),
+          child: const Text('Нүүр хуудас'),
+        ),
+      ),
+    ),
     routes: [
+      GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
       GoRoute(
         path: '/splash',
         builder: (context, state) => const SplashScreen(),
       ),
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
@@ -66,10 +75,21 @@ GoRouter createRouter(AuthProvider auth) {
         builder: (context, state) => const HomeScreen(),
         routes: [
           GoRoute(
+            path: 'new',
+            builder: (context, state) => const CargoFormScreen(),
+          ),
+          GoRoute(
             path: 'cargo/:trckCode',
-            builder: (context, state) => CargoDetailScreen(
-              trckCode: state.pathParameters['trckCode']!,
-            ),
+            builder: (context, state) =>
+                CargoDetailScreen(trckCode: state.pathParameters['trckCode']!),
+            routes: [
+              GoRoute(
+                path: 'edit',
+                builder: (context, state) => CargoFormScreen(
+                  trckCode: state.pathParameters['trckCode']!,
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -79,9 +99,8 @@ GoRouter createRouter(AuthProvider auth) {
         routes: [
           GoRoute(
             path: 'cargo/:trckCode',
-            builder: (context, state) => CargoDetailScreen(
-              trckCode: state.pathParameters['trckCode']!,
-            ),
+            builder: (context, state) =>
+                CargoDetailScreen(trckCode: state.pathParameters['trckCode']!),
           ),
         ],
       ),

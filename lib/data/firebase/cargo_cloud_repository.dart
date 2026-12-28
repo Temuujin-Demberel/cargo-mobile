@@ -6,10 +6,7 @@ import '../../models/cargo_history.dart';
 import '../../models/user.dart';
 import '../../core/pricing.dart';
 
-typedef CargoSnapshot = ({
-  List<Cargo> cargos,
-  bool isFromCache,
-});
+typedef CargoSnapshot = ({List<Cargo> cargos, bool isFromCache});
 
 class CargoCloudRepository {
   CargoCloudRepository(this._db, this._pricing);
@@ -20,53 +17,44 @@ class CargoCloudRepository {
   CollectionReference<Map<String, dynamic>> get _cargo =>
       _db.collection('cargo');
 
-  CollectionReference<Map<String, dynamic>> _history(
-    String trckCode,
-  ) =>
+  CollectionReference<Map<String, dynamic>> _history(String trckCode) =>
       _cargo.doc(trckCode).collection('history');
 
   // SHARED QUERY
-  Query<Map<String, dynamic>> _cargoQuery({
-    String? customerID,
-  }) {
-    Query<Map<String, dynamic>> query = _cargo;
-
+  Query<Map<String, dynamic>> _cargoQuery({String? customerID}) {
     if (customerID != null) {
-      query = query.where(
-        'customerID',
-        isEqualTo: customerID,
-      );
+      return _cargo.where('customerID', isEqualTo: customerID);
     }
 
-    return query.orderBy('createdAt', descending: true);
+    return _cargo;
+  }
+
+  // PARSE AND SORT NEWEST FIRST
+  // Filter by ownership in Firestore; sort the returned documents locally.
+  List<Cargo> _parseCargos(QuerySnapshot<Map<String, dynamic>> snapshot) {
+    return snapshot.docs.map((doc) => Cargo.fromJson(doc.data())).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
   // WATCH CARGO
-  Stream<CargoSnapshot> watch({
-    String? customerID,
-  }) {
+  Stream<CargoSnapshot> watch({String? customerID}) {
     return _cargoQuery(customerID: customerID)
         .snapshots(includeMetadataChanges: true)
         .where((snapshot) => !snapshot.metadata.hasPendingWrites)
-        .map((snapshot) => (
-              cargos: snapshot.docs
-                  .map((doc) => Cargo.fromJson(doc.data()))
-                  .toList(),
-              isFromCache: snapshot.metadata.isFromCache,
-            ));
+        .map(
+          (snapshot) => (
+            cargos: _parseCargos(snapshot),
+            isFromCache: snapshot.metadata.isFromCache,
+          ),
+        );
   }
 
   // FETCH CARGO
-  Future<List<Cargo>> fetchCargos({
-    String? customerID,
-  }) async {
-    final snapshot = await _cargoQuery(
-      customerID: customerID,
-    ).get(
-      const GetOptions(source: Source.server),
-    );
+  Future<List<Cargo>> fetchCargos({String? customerID}) async {
+    final snapshot = await _cargoQuery(customerID: customerID)
+        .get(const GetOptions(source: Source.server));
 
-    return snapshot.docs.map((doc) => Cargo.fromJson(doc.data())).toList();
+    return _parseCargos(snapshot);
   }
 
   // GET SINGLE CARGO
@@ -111,10 +99,7 @@ class CargoCloudRepository {
   }
 
   // UPDATE DESCRIPTION
-  Future<void> updateDescription(
-    String trckCode,
-    String description,
-  ) async {
+  Future<void> updateDescription(String trckCode, String description) async {
     final cargoRef = _cargo.doc(trckCode);
 
     await _db.runTransaction((txn) async {
@@ -124,9 +109,7 @@ class CargoCloudRepository {
         throw StateError('Ачааг засах боломжгүй');
       }
 
-      txn.update(cargoRef, {
-        'description': description.trim(),
-      });
+      txn.update(cargoRef, {'description': description.trim()});
     });
   }
 
@@ -149,10 +132,7 @@ class CargoCloudRepository {
   }
 
   // REGISTER WEIGHT AND CALCULATE PRICE
-  Future<void> setWeight(
-    String trckCode,
-    double weight,
-  ) async {
+  Future<void> setWeight(String trckCode, double weight) async {
     final price = _pricing.calculate(weight);
 
     final cargoRef = _cargo.doc(trckCode);
@@ -161,15 +141,10 @@ class CargoCloudRepository {
       final cargo = await _readCargo(txn, cargoRef);
 
       if (!CargoStatusRules.canSetWeight(cargo)) {
-        throw StateError(
-          'Энэ төлөвт жин бүртгэх боломжгүй',
-        );
+        throw StateError('Энэ төлөвт жин бүртгэх боломжгүй');
       }
 
-      txn.update(cargoRef, {
-        'weight': weight,
-        'price': price,
-      });
+      txn.update(cargoRef, {'weight': weight, 'price': price});
     });
   }
 
@@ -184,9 +159,7 @@ class CargoCloudRepository {
       final cargo = await _readCargo(txn, cargoRef);
 
       if (cargo.status != expectedStatus) {
-        throw StateError(
-          'Ачааны төлөв өөрчлөгдсөн байна. Дахин шалгана уу.',
-        );
+        throw StateError('Ачааны төлөв өөрчлөгдсөн байна. Дахин шалгана уу.');
       }
 
       final nextStatus = CargoStatusRules.next(cargo.status);
@@ -202,21 +175,14 @@ class CargoCloudRepository {
         changedAt: DateTime.now().toUtc(),
       );
 
-      txn.update(cargoRef, {
-        'status': nextStatus.name,
-      });
+      txn.update(cargoRef, {'status': nextStatus.name});
 
-      txn.set(
-        _history(trckCode).doc(nextStatus.name),
-        history.toJson(),
-      );
+      txn.set(_history(trckCode).doc(nextStatus.name), history.toJson());
     });
   }
 
   // FETCH HISTORY
-  Future<List<CargoHistory>> fetchHistory(
-    String trckCode,
-  ) async {
+  Future<List<CargoHistory>> fetchHistory(String trckCode) async {
     final snapshot = await _history(trckCode)
         .orderBy('changedAt')
         .get(const GetOptions(source: Source.server));
@@ -227,11 +193,15 @@ class CargoCloudRepository {
   }
 
   // WATCH HISTORY
-  Stream<List<CargoHistory>> watchHistory(
-    String trckCode,
-  ) {
-    return _history(trckCode).orderBy('changedAt').snapshots().map((snapshot) =>
-        snapshot.docs.map((doc) => CargoHistory.fromJson(doc.data())).toList());
+  Stream<List<CargoHistory>> watchHistory(String trckCode) {
+    return _history(trckCode)
+        .orderBy('changedAt')
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => CargoHistory.fromJson(doc.data()))
+              .toList(),
+        );
   }
 
   // FETCH CUSTOMER PROFILE

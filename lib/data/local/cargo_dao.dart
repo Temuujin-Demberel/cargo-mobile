@@ -15,10 +15,7 @@ class CargoDao {
     }
 
     return _db.transaction((txn) async {
-      final id = await txn.insert(
-        'cargo',
-        cargo.toJson(),
-      );
+      final id = await txn.insert('cargo', cargo.toJson());
 
       final history = CargoHistory(
         trckCode: cargo.trckCode,
@@ -26,10 +23,7 @@ class CargoDao {
         changedAt: cargo.createdAt,
       );
 
-      await txn.insert(
-        'cargo_history',
-        history.toJson(),
-      );
+      await txn.insert('cargo_history', history.toJson());
 
       return id;
     });
@@ -49,10 +43,7 @@ class CargoDao {
   }
 
   Future<List<Cargo>> getAll() async {
-    final rows = await _db.query(
-      'cargo',
-      orderBy: 'createdAt DESC',
-    );
+    final rows = await _db.query('cargo', orderBy: 'createdAt DESC');
 
     return rows.map(Cargo.fromJson).toList();
   }
@@ -103,10 +94,7 @@ class CargoDao {
         changedAt: DateTime.now().toUtc(),
       );
 
-      await txn.insert(
-        'cargo_history',
-        history.toJson(),
-      );
+      await txn.insert('cargo_history', history.toJson());
     });
   }
 
@@ -131,6 +119,13 @@ class CargoDao {
           throw StateError('Invalid cargo owner');
         }
 
+        // A deleted tracking code may have been registered by another user.
+        // Remove any stale copy (and its history) before caching the new one.
+        await txn.delete(
+          'cargo',
+          where: 'trckCode = ?',
+          whereArgs: [cargo.trckCode],
+        );
         await txn.insert('cargo', cargo.toJson());
 
         final history = histories[cargo.trckCode];
@@ -140,10 +135,7 @@ class CargoDao {
         }
 
         for (final entry in history) {
-          await txn.insert(
-            'cargo_history',
-            entry.toJson(),
-          );
+          await txn.insert('cargo_history', entry.toJson());
         }
       }
     });
